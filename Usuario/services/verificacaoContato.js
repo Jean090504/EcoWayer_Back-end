@@ -17,6 +17,29 @@ function assinatura(id, codigo) {
 }
 async function enviar(tipo, destino, codigo) {
     if (tipo === 'email') {
+        const { RESEND_API_KEY, RESEND_FROM } = process.env
+        if (RESEND_API_KEY) {
+            const remetente = RESEND_FROM || process.env.SMTP_FROM
+            if (!remetente) throw erro(503, 'Configure RESEND_FROM com um remetente verificado no provedor de e-mail.')
+            let resposta
+            try {
+                resposta = await fetch('https://api.resend.com/emails', {
+                    method: 'POST',
+                    headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        from: remetente,
+                        to: [destino],
+                        subject: 'Código de verificação EcoWayer',
+                        text: `Seu código EcoWayer é ${codigo}. Ele expira em 10 minutos. Não compartilhe este código.`
+                    }),
+                    signal: AbortSignal.timeout(10000)
+                })
+            } catch {
+                throw erro(503, 'Não foi possível conectar ao provedor de e-mail. Tente novamente.')
+            }
+            if (!resposta.ok) throw erro(503, 'O provedor de e-mail recusou o envio. Confira o remetente verificado e a configuração.')
+            return
+        }
         const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM } = process.env
         if (!SMTP_HOST || !SMTP_USER || !SMTP_PASSWORD || !SMTP_FROM) throw erro(503, 'O envio de e-mail ainda não foi configurado.')
         const transporte = nodemailer.createTransport({ host: SMTP_HOST, port: Number(SMTP_PORT || 587), secure: Number(SMTP_PORT || 587) === 465, auth: { user: SMTP_USER, pass: SMTP_PASSWORD } })
@@ -112,4 +135,4 @@ async function recuperarSenha(db, id, novaSenha) {
         await trx('tbl_desafio_contato').where({ id }).update({ consumido_em: new Date() })
     })
 }
-module.exports = { iniciar, reenviar, confirmar, exigirConfirmado, recuperarSenha }
+module.exports = { iniciar, reenviar, confirmar, exigirConfirmado, recuperarSenha, enviar }
